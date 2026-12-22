@@ -17,7 +17,9 @@ pub fn headline(job: &JobState) -> String {
             _ => "Translating".into(),
         },
         Phase::Working => match (at(ChunkStage::Listening), at(ChunkStage::Translating)) {
-            (Some(l), Some(t)) => format!("Listening to chunk {}, translating chunk {}", l + 1, t + 1),
+            (Some(l), Some(t)) => {
+                format!("Listening to chunk {}, translating chunk {}", l + 1, t + 1)
+            }
             (Some(l), None) => format!("Listening to chunk {}", l + 1),
             (None, Some(t)) => format!("Translating chunk {}", t + 1),
             (None, None) => "Working".into(),
@@ -45,6 +47,14 @@ pub fn row_status(job: &JobState, now: Instant) -> String {
 
 pub fn percent(fraction: f32) -> String {
     format!("{}%", (fraction * 100.0).floor() as u32)
+}
+
+/// The same as a sentence of its own: "About 7 min left".
+pub fn time_left_sentence(left: Duration) -> String {
+    match time_left(left) {
+        few if few.starts_with("a few") => few.replacen('a', "A", 1),
+        text => format!("About {text}"),
+    }
 }
 
 /// Rounded so it doesn't twitch every second.
@@ -87,7 +97,11 @@ pub fn file_size(bytes: u64) -> String {
 }
 
 pub fn memory(mb: u32) -> String {
-    if mb < 1000 { format!("{mb} MB") } else { format!("{:.1} GB", mb as f64 / 1024.0) }
+    if mb < 1000 {
+        format!("{mb} MB")
+    } else {
+        format!("{:.1} GB", mb as f64 / 1024.0)
+    }
 }
 
 pub fn cost(usd: f64) -> String {
@@ -107,7 +121,7 @@ pub fn thousands(n: usize) -> String {
     let digits = n.to_string();
     let mut out = String::new();
     for (i, c) in digits.chars().enumerate() {
-        if i > 0 && (digits.len() - i) % 3 == 0 {
+        if i > 0 && (digits.len() - i).is_multiple_of(3) {
             out.push(',');
         }
         out.push(c);
@@ -140,6 +154,8 @@ mod tests {
         assert_eq!(time_left(Duration::from_secs(4)), "a few seconds left");
         assert_eq!(time_left(Duration::from_secs(41)), "40 s left");
         assert_eq!(time_left(Duration::from_secs(400)), "7 min left");
+        assert_eq!(time_left_sentence(Duration::from_secs(4)), "A few seconds left");
+        assert_eq!(time_left_sentence(Duration::from_secs(400)), "About 7 min left");
         assert_eq!(file_size(1_081_140_203), "1.1 GB");
         assert_eq!(file_size(190_085_487), "190 MB");
         assert_eq!(cost(0.004), "under 1¢");

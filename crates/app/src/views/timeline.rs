@@ -188,7 +188,8 @@ pub fn CloseUp(chunk: ChunkState) -> Element {
         let (x, w) = ((from - start) / length * 1000.0, (to - from) / length * 1000.0);
         format!("M{x:.1} {y}h{:.1}v{h}h-{:.1}z", (w - 1.2).max(1.5), (w - 1.2).max(1.5))
     };
-    let speech: String = chunk.speech.iter().flatten().map(|s| block(s.start, s.end, 0, 100)).collect();
+    let speech: String =
+        chunk.speech.iter().flatten().map(|s| block(s.start, s.end, 0, 100)).collect();
     let lines = |translated: bool| -> String {
         chunk
             .cues

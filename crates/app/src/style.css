@@ -12,20 +12,20 @@
   --line: #d9dce2;
   --line-strong: #b9bec8;
   --text: #1a1d23;
-  --muted: #59606d;
+  --muted: #525965;
   --hover: rgb(20 26 40 / 6%);
-  --pressed: rgb(20 26 40 / 11%);
+  --pressed: rgb(20 26 40 / 10%);
 
   --ja: #3a4db5;
   --ja-fill: #4a60d6;
   --ja-soft: #b9c2ee;
   --ja-wash: #eceffc;
   --en: #3f7023;
-  --en-fill: #68a13d;
+  --en-fill: #4f8a2b;
   --en-wash: #ebf4e3;
-  --unheard: #b3b9c4;
+  --unheard: #a9b0bc;
 
-  --error: #b3261e;
+  --error: #a8201a;
   --error-wash: #fceeed;
   --warning: #805500;
   --warning-wash: #fdf3dc;
@@ -60,7 +60,7 @@
     --en: #a4cf79;
     --en-fill: #83b652;
     --en-wash: #263120;
-    --unheard: #50565f;
+    --unheard: #595f6a;
 
     --error: #ff9a91;
     --error-wash: #3a2221;

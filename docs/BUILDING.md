@@ -22,10 +22,10 @@ Work on the interface with a scripted job, without a model, key or video:
 SUBLY_DEMO=1 cargo run -p subly
 ```
 
-Build the real thing, `dist/Subly.app` and `dist/Subly.dmg`:
+Build the real thing, `dist/Subly.app` and `dist/Subly.dmg`. The first time, this
+also builds the small ffmpeg that ships inside the app:
 
 ```bash
-scripts/build-ffmpeg.sh
 scripts/bundle-macos.sh
 ```
 
@@ -45,6 +45,13 @@ SUBLY_TEST_VIDEO=talk.mp4 cargo test -p subly-core --release --test end_to_end -
 It prints every line it heard, the speed and the memory used. OpenAI is replaced
 by a stand-in unless you also set `SUBLY_TEST_REAL_OPENAI=1`.
 
+Two more scripts check a finished build, and GitHub runs both of them:
+
+```bash
+scripts/smoke-test-macos.sh     # installs from the .dmg, starts the app
+scripts/e2e-macos.sh            # subtitles a clip spoken by the Mac's Japanese voice
+```
+
 ## Releases
 
 GitHub builds the app on an Apple silicon Mac for every push. To publish one for
@@ -54,7 +61,15 @@ everybody, raise `version` in `Cargo.toml`, then push a tag:
 git tag v3.0.1 && git push origin v3.0.1
 ```
 
-The download link in the README always points to the newest release.
+The download link in the README always points to the newest release. Once this
+code is on `main`, *Actions › App › Run workflow* with *publish* ticked does the
+same without a tag.
+
+The app isn't registered with Apple, so people have to click *Open Anyway* the
+first time. If you join the Apple Developer Program, add these repository secrets
+and the next release opens like any other app: `MACOS_CERTIFICATE_P12` (base64),
+`MACOS_CERTIFICATE_PASSWORD`, `NOTARY_APPLE_ID`, `NOTARY_TEAM_ID`,
+`NOTARY_PASSWORD`.
 
 ## Building an OpenAI key into the app
 

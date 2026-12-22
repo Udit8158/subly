@@ -81,15 +81,16 @@ pub fn split(waveform: &[f32], chunks: &[ChunkState]) -> Vec<ChunkShape> {
 
 /// Round clock times to label along the axis, about six to ten of them.
 pub fn ticks(duration: f64) -> Vec<f64> {
-    const STEPS: [f64; 13] = [
-        5.0, 10.0, 15.0, 30.0, 60.0, 120.0, 300.0, 600.0, 900.0, 1800.0, 3600.0, 7200.0, 14400.0,
-    ];
+    const STEPS: [f64; 13] =
+        [5.0, 10.0, 15.0, 30.0, 60.0, 120.0, 300.0, 600.0, 900.0, 1800.0, 3600.0, 7200.0, 14400.0];
     if duration <= 0.0 {
         return vec![];
     }
     let step = STEPS.into_iter().find(|s| duration / s <= 9.0).unwrap_or(28800.0);
-    // Leave room for the total at the right-hand end.
-    (0..).map(|i| i as f64 * step).take_while(|t| *t < duration * 0.91).collect()
+    // Leave room for the total at the right-hand end, even in the smallest
+    // window. Times over an hour are wider.
+    let room = if duration < 3600.0 { 0.12 } else { 0.17 };
+    (0..).map(|i| i as f64 * step).take_while(|t| *t < duration * (1.0 - room)).collect()
 }
 
 /// Which chunk numbers fit above the timeline: every one when there is room,
@@ -100,7 +101,7 @@ pub fn numbered(index: usize, count: usize) -> bool {
         25..=80 => 5,
         _ => 10,
     };
-    index == 0 || (index + 1) % every == 0
+    index == 0 || (index + 1).is_multiple_of(every)
 }
 
 #[cfg(test)]
@@ -122,7 +123,11 @@ mod tests {
 
     #[test]
     fn every_bar_lands_in_exactly_one_chunk() {
-        for cuts in [vec![0.0, 100.0], vec![0.0, 33.3, 71.0, 100.0], (0..=50).map(|i| i as f64 * 2.0).collect()] {
+        for cuts in [
+            vec![0.0, 100.0],
+            vec![0.0, 33.3, 71.0, 100.0],
+            (0..=50).map(|i| i as f64 * 2.0).collect(),
+        ] {
             let shapes = split(&[0.5; 1200], &chunks(&cuts, None));
             let bars: usize = shapes.iter().map(|s| s.all.matches('M').count()).sum();
             assert_eq!(bars, BARS);
@@ -133,7 +138,8 @@ mod tests {
 
     #[test]
     fn talking_is_marked_only_where_it_happens() {
-        let shapes = split(&[0.5; 1200], &chunks(&[0.0, 100.0, 200.0], Some(vec![Span::new(0.0, 50.0)])));
+        let shapes =
+            split(&[0.5; 1200], &chunks(&[0.0, 100.0, 200.0], Some(vec![Span::new(0.0, 50.0)])));
         let voiced = shapes[0].voiced.matches('M').count();
         assert!((68..=72).contains(&voiced), "{voiced}");
         assert!(shapes[1].voiced.is_empty());
@@ -147,11 +153,11 @@ mod tests {
 
     #[test]
     fn the_axis_stays_uncrowded() {
-        for minutes in [0.2, 1.0, 7.0, 25.0, 58.0, 140.0, 600.0] {
+        for minutes in [0.2, 1.0, 7.0, 25.0, 38.7, 58.0, 140.0, 600.0] {
             let t = ticks(minutes * 60.0);
             assert!((2..=10).contains(&t.len()), "{minutes} min → {} ticks", t.len());
             assert_eq!(t[0], 0.0);
-            assert!(t.last().unwrap() / (minutes * 60.0) < 0.91);
+            assert!(t.last().unwrap() / (minutes * 60.0) < 0.88);
         }
     }
 }

@@ -54,9 +54,8 @@ pub fn Live(id: JobId) -> Element {
     let listening = at(ChunkStage::Listening);
     let translating = at(ChunkStage::Translating);
     // Between two chunks, keep showing the last one instead of going blank.
-    let translated = translating.or_else(|| {
-        chunks.iter().rposition(|c| c.stage == ChunkStage::Done && !c.cues.is_empty())
-    });
+    let translated = translating
+        .or_else(|| chunks.iter().rposition(|c| c.stage == ChunkStage::Done && !c.cues.is_empty()));
     let all_heard = !chunks.is_empty() && chunks.iter().all(|c| c.listened >= 1.0);
     let several = chunks.len() > 1;
     let chunk_name = |i: usize| if several { format!("Chunk {}", i + 1) } else { String::new() };

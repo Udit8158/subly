@@ -60,8 +60,7 @@ impl Queue {
     /// True if this file is already waiting, running or paused.
     pub fn has_open(&self, path: &Path) -> bool {
         self.jobs.iter().any(|j| {
-            j.state.input == path
-                && !matches!(j.state.phase, Phase::Finished | Phase::Failed(_))
+            j.state.input == path && !matches!(j.state.phase, Phase::Finished | Phase::Failed(_))
         })
     }
 
@@ -89,7 +88,11 @@ impl Queue {
 
     /// Begin the next waiting job if nothing is running. `held` is a model
     /// that is still being downloaded elsewhere; jobs that need it wait.
-    pub fn start_next(&mut self, held: Option<ModelId>, now: Instant) -> Option<(JobId, JobRequest)> {
+    pub fn start_next(
+        &mut self,
+        held: Option<ModelId>,
+        now: Instant,
+    ) -> Option<(JobId, JobRequest)> {
         if self.on_hold || self.running().is_some() {
             return None;
         }
@@ -191,7 +194,9 @@ impl Draft {
         }
         self.message = match (fresh, in_line, unsupported, empty_folders) {
             (0, 1.., ..) => Some("Already in your list.".into()),
-            (0, _, 1.., _) => Some("Subly can't read that kind of file. Add a video or an audio file.".into()),
+            (0, _, 1.., _) => {
+                Some("Subly can't read that kind of file. Add a video or an audio file.".into())
+            }
             (0, _, _, 1..) => Some("There are no videos in that folder.".into()),
             _ => None,
         };
@@ -346,7 +351,14 @@ mod tests {
     #[test]
     fn a_folder_adds_its_videos_in_natural_order() {
         let dir = tempfile::tempdir().unwrap();
-        for f in ["Ep 10.mkv", "Ep 2.mkv", "notes.txt", ".hidden.mp4", "extras/a.mp4", "extras/deep/b.mp4"] {
+        for f in [
+            "Ep 10.mkv",
+            "Ep 2.mkv",
+            "notes.txt",
+            ".hidden.mp4",
+            "extras/a.mp4",
+            "extras/deep/b.mp4",
+        ] {
             touch(&dir.path().join(f));
         }
         let names: Vec<String> = media_in(dir.path())
@@ -370,7 +382,7 @@ mod tests {
 
         let video = dir.path().join("a.MP4");
         touch(&video);
-        assert!(draft.add(&[video.clone()], &q));
+        assert!(draft.add(std::slice::from_ref(&video), &q));
         assert_eq!(draft.message, None);
         assert!(draft.add(&[video], &q));
         assert_eq!(draft.files.len(), 1);

@@ -36,7 +36,8 @@ async fn choose_videos() -> Vec<PathBuf> {
 }
 
 async fn choose_folder() -> Vec<PathBuf> {
-    let picked = rfd::AsyncFileDialog::new().set_title("Choose a folder of videos").pick_folder().await;
+    let picked =
+        rfd::AsyncFileDialog::new().set_title("Choose a folder of videos").pick_folder().await;
     picked.into_iter().map(|f| f.path().to_path_buf()).collect()
 }
 

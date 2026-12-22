@@ -103,7 +103,12 @@ pub fn SettingsScreen() -> Element {
 }
 
 #[component]
-fn Toggle(title: &'static str, detail: &'static str, on: bool, onchange: EventHandler<bool>) -> Element {
+fn Toggle(
+    title: &'static str,
+    detail: &'static str,
+    on: bool,
+    onchange: EventHandler<bool>,
+) -> Element {
     rsx! {
         button {
             class: "toggle",

@@ -38,7 +38,7 @@ recommends a speech model, downloads it, and shows you when everything is ready.
 
 1. Drop a video, several videos, or a whole folder on the window.
 2. If you like, say what it's about. Names and the topic help accuracy a lot.
-3. Press **Start** and watch it work.
+3. Press **Make subtitles** and watch it work.
 
 Long videos are cut into chunks at quiet moments. You see each chunk being heard
 and translated, and can click any of them to read its lines. Press **Pause** or

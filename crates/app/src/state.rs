@@ -133,7 +133,10 @@ fn installed_models() -> Vec<ModelId> {
 
 impl App {
     /// Run `work` on its own thread and send back what it returns.
-    fn in_background(&self, work: impl FnOnce(&UnboundedSender<Message>) -> Message + Send + 'static) {
+    fn in_background(
+        &self,
+        work: impl FnOnce(&UnboundedSender<Message>) -> Message + Send + 'static,
+    ) {
         let sender = self.sender.peek().clone();
         std::thread::spawn(move || {
             let message = work(&sender);
@@ -143,6 +146,8 @@ impl App {
 
     /// Find out what is already on this Mac.
     fn look_around(&self) {
+        // Clearing out old work can take a moment and nothing waits for it.
+        std::thread::spawn(subly_core::prune_cache);
         self.in_background(|_| Message::System(SystemInfo::detect()));
         self.in_background(|_| Message::Key(key::load()));
         if let Some(path) = std::env::var_os("SUBLY_OPEN") {
@@ -158,7 +163,11 @@ impl App {
                     // Prefer something that is already downloaded.
                     let best = models::recommended(&info);
                     let installed = self.installed.peek();
-                    let pick = if installed.contains(&best) { Some(best) } else { installed.first().copied() };
+                    let pick = if installed.contains(&best) {
+                        Some(best)
+                    } else {
+                        installed.first().copied()
+                    };
                     drop(installed);
                     self.change_settings(|s| s.model = Some(pick.unwrap_or(best)));
                 }
@@ -339,7 +348,8 @@ impl App {
 
     /// Everything needed for a job is in place.
     pub fn is_ready(&self) -> bool {
-        let has_model = self.settings.read().model.is_some_and(|m| self.installed.read().contains(&m));
+        let has_model =
+            self.settings.read().model.is_some_and(|m| self.installed.read().contains(&m));
         has_model && matches!(*self.key.read(), KeyState::Ready { .. })
     }
 
@@ -358,13 +368,18 @@ fn key_state(key: Option<ApiKey>) -> KeyState {
 }
 
 /// Whether the program that reads audio out of videos can be found: it ships
-/// inside the app, and development builds use the one on the PATH.
+/// inside the app, and development builds use the one on the PATH. Looks in
+/// the same places as the engine, in the same order.
 pub fn audio_reader_found() -> bool {
+    if let Some(path) = std::env::var_os("SUBLY_FFMPEG") {
+        return std::path::Path::new(&path).is_file();
+    }
     let bundled = std::env::current_exe()
         .ok()
         .and_then(|exe| Some(exe.parent()?.join("ffmpeg")))
         .is_some_and(|p| p.is_file());
     bundled
-        || std::env::var_os("PATH")
-            .is_some_and(|path| std::env::split_paths(&path).any(|dir| dir.join("ffmpeg").is_file()))
+        || std::env::var_os("PATH").is_some_and(|path| {
+            std::env::split_paths(&path).any(|dir| dir.join("ffmpeg").is_file())
+        })
 }

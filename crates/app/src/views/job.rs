@@ -186,6 +186,7 @@ fn headline(state: &JobState) -> String {
             (done, all) => format!("Paused. {done} of {all} chunks are finished and kept."),
         },
         // The reason has a panel of its own.
+        Phase::Failed(_) if state.progress() < 0.01 => "Couldn't start".into(),
         Phase::Failed(_) => format!("Stopped at {}", words::percent(state.progress())),
         _ => words::headline(state),
     }
@@ -204,7 +205,7 @@ fn facts(state: &JobState, now: std::time::Instant) -> Vec<String> {
     }
     let mut facts = vec![];
     if let Some(left) = state.eta(now) {
-        facts.push(format!("About {}", words::time_left(left)));
+        facts.push(words::time_left_sentence(left));
     }
     let elapsed = state.elapsed(now);
     if elapsed.as_secs() > 0 {
