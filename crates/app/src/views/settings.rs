@@ -5,7 +5,9 @@ use subly_core::settings::{translators, ChunkLength};
 
 use super::parts::{DragStrip, Segments};
 use super::setup::{KeyForm, ModelPicker};
+use super::update::VersionRow;
 use crate::state::use_app;
+use crate::zoom::LEVELS;
 
 const CHUNK_LENGTHS: [(&str, ChunkLength); 4] = [
     ("Automatic", ChunkLength::Auto),
@@ -13,6 +15,13 @@ const CHUNK_LENGTHS: [(&str, ChunkLength); 4] = [
     ("5 min", ChunkLength::Minutes(5)),
     ("10 min", ChunkLength::Minutes(10)),
 ];
+
+const ZOOM_KEYS: &str = if cfg!(target_os = "macos") {
+    "Or press ⌘+ and ⌘− anywhere in the app. ⌘0 goes back to normal."
+} else {
+    "Or press Ctrl+Plus and Ctrl+Minus. Ctrl+0 goes back to normal."
+};
+const ZOOM: [&str; LEVELS.len()] = ["80%", "90%", "100%", "110%", "125%", "150%"];
 
 #[component]
 pub fn SettingsScreen() -> Element {
@@ -93,9 +102,22 @@ pub fn SettingsScreen() -> Element {
                         },
                     }
                 }
-                p { class: "small-print",
-                    "Changes apply to videos you add from now on. Subly "
-                    {env!("CARGO_PKG_VERSION")}
+                p { class: "small-print", "These apply to videos you add from now on." }
+
+                section {
+                    h2 { "Zoom" }
+                    p { class: "section-note", "{ZOOM_KEYS}" }
+                    Segments {
+                        label: "Zoom",
+                        options: ZOOM.to_vec(),
+                        selected: LEVELS.iter().position(|l| *l == settings.zoom),
+                        onselect: move |i: usize| app.change_settings(|s| s.zoom = LEVELS[i]),
+                    }
+                }
+
+                section {
+                    h2 { "Version" }
+                    VersionRow {}
                 }
             }
         }

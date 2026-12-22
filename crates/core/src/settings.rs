@@ -105,6 +105,8 @@ pub struct Settings {
     /// Keep sighs, moans and other sounds that aren't words.
     pub keep_sounds: bool,
     pub chunk_length: ChunkLength,
+    /// How large the app draws itself, in percent.
+    pub zoom: u16,
 }
 
 impl Default for Settings {
@@ -115,6 +117,7 @@ impl Default for Settings {
             save_japanese: false,
             keep_sounds: false,
             chunk_length: ChunkLength::Auto,
+            zoom: 100,
         }
     }
 }

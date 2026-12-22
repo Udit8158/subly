@@ -6,6 +6,7 @@ mod state;
 mod timeline_shape;
 mod views;
 mod words;
+mod zoom;
 
 use dioxus::desktop::tao::window::Theme;
 use dioxus::desktop::{Config, LogicalSize, WindowBuilder};
@@ -15,6 +16,7 @@ use dioxus::prelude::*;
 use model::Screen;
 use state::{use_app_provider, KeyState};
 use views::{home::Home, job::JobScreen, settings::SettingsScreen, setup::Setup, sidebar::Sidebar};
+use zoom::{use_zoom, Zoom};
 
 const STYLE: &str = include_str!("style.css");
 
@@ -39,7 +41,7 @@ fn window() -> WindowBuilder {
         .with_title("Subly")
         .with_theme(theme)
         .with_inner_size(LogicalSize::new(1120.0, 780.0))
-        .with_min_inner_size(LogicalSize::new(860.0, 600.0));
+        .with_min_inner_size(zoom::smallest_window(1.0));
 
     #[cfg(target_os = "macos")]
     let window = {
@@ -57,7 +59,11 @@ fn window() -> WindowBuilder {
 /// ⌘V doesn't reach the key field.
 #[cfg(target_os = "macos")]
 fn menu() -> Option<dioxus::desktop::muda::Menu> {
-    use dioxus::desktop::muda::{AboutMetadata, Menu, PredefinedMenuItem as Item, Submenu};
+    use dioxus::desktop::muda::accelerator::{Accelerator, Code, Modifiers};
+    use dioxus::desktop::muda::{
+        AboutMetadata, Menu, MenuItem, PredefinedMenuItem as Item, Submenu,
+    };
+    let command = |key| Some(Accelerator::new(Some(Modifiers::SUPER), key));
     let about = AboutMetadata {
         name: Some("Subly".into()),
         version: Some(env!("CARGO_PKG_VERSION").into()),
@@ -68,6 +74,7 @@ fn menu() -> Option<dioxus::desktop::muda::Menu> {
         true,
         &[
             &Item::about(None, Some(about)),
+            &MenuItem::with_id("check-for-updates", "Check for Updates…", true, None),
             &Item::separator(),
             &Item::hide(None),
             &Item::hide_others(None),
@@ -91,20 +98,31 @@ fn menu() -> Option<dioxus::desktop::muda::Menu> {
         ],
     )
     .ok()?;
+    let view = Submenu::with_items(
+        "View",
+        true,
+        &[
+            &MenuItem::with_id("zoom-normal", "Actual Size", true, command(Code::Digit0)),
+            &MenuItem::with_id("zoom-in", "Zoom In", true, command(Code::Equal)),
+            &MenuItem::with_id("zoom-out", "Zoom Out", true, command(Code::Minus)),
+            &Item::separator(),
+            &Item::fullscreen(None),
+        ],
+    )
+    .ok()?;
     let window = Submenu::with_items(
         "Window",
         true,
         &[
             &Item::minimize(None),
             &Item::maximize(None),
-            &Item::fullscreen(None),
             &Item::separator(),
             &Item::close_window(None),
         ],
     )
     .ok()?;
     window.set_as_windows_menu_for_nsapp();
-    Menu::with_items(&[&app, &edit, &window]).ok()
+    Menu::with_items(&[&app, &edit, &view, &window]).ok()
 }
 
 #[cfg(not(target_os = "macos"))]
@@ -115,6 +133,18 @@ fn menu() -> Option<dioxus::desktop::muda::Menu> {
 #[component]
 fn Root() -> Element {
     let app = use_app_provider();
+    use_zoom(app);
+    dioxus::desktop::use_muda_event_handler(move |event| match event.id().as_ref() {
+        "zoom-in" => app.zoom(Zoom::In),
+        "zoom-out" => app.zoom(Zoom::Out),
+        "zoom-normal" => app.zoom(Zoom::Normal),
+        "check-for-updates" => {
+            let mut screen = app.screen;
+            screen.set(Screen::Settings);
+            app.check_for_update(false);
+        }
+        _ => {}
+    });
     let mut dragging = use_signal(|| false);
     let screen = app.screen.read();
 

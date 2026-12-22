@@ -44,6 +44,15 @@ Long videos are cut into chunks at quiet moments. You see each chunk being heard
 and translated, and can click any of them to read its lines. Press **Pause** or
 quit whenever you want: finished chunks are kept, and it carries on from there.
 
+Press **⌘+** and **⌘−** to make everything larger or smaller.
+
+## Updates
+
+When there is a new version, an **Update** button appears at the bottom left.
+Click it and Subly downloads the new version, replaces itself and opens again.
+It never interrupts a video. Version 3.0.0 doesn't have the button yet, so
+download the next one from here once.
+
 ## Choosing a speech model
 
 | Model | Download | Pick it when |
@@ -57,6 +66,8 @@ quit whenever you want: finished chunks are kept, and it carries on from there.
 
 - **The video and its sound never leave your Mac.** Only the Japanese text is
   sent to OpenAI to be translated.
+- **Once a day Subly asks GitHub** whether there is a newer version. It sends
+  nothing about you or your videos.
 - **Translation costs a few cents.** Roughly 25¢ per hour of talking with *Best*
   and 2¢ with *Budget*. The app shows the running total.
 - **Your OpenAI key lives in the macOS Keychain.** If you used an earlier version

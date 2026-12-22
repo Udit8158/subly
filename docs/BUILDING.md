@@ -45,10 +45,11 @@ SUBLY_TEST_VIDEO=talk.mp4 cargo test -p subly-core --release --test end_to_end -
 It prints every line it heard, the speed and the memory used. OpenAI is replaced
 by a stand-in unless you also set `SUBLY_TEST_REAL_OPENAI=1`.
 
-Two more scripts check a finished build, and GitHub runs both of them:
+Three more scripts check a finished build, and GitHub runs all of them:
 
 ```bash
 scripts/smoke-test-macos.sh     # installs from the .dmg, starts the app
+scripts/update-test-macos.sh    # an old version updates itself to this one
 scripts/e2e-macos.sh            # subtitles a clip spoken by the Mac's Japanese voice
 ```
 
@@ -58,12 +59,14 @@ GitHub builds the app on an Apple silicon Mac for every push. To publish one for
 everybody, raise `version` in `Cargo.toml`, then push a tag:
 
 ```bash
-git tag v3.0.1 && git push origin v3.0.1
+git tag v3.1.0 && git push origin v3.1.0
 ```
 
-The download link in the README always points to the newest release. Once this
-code is on `main`, *Actions › App › Run workflow* with *publish* ticked does the
-same without a tag.
+*Actions › App › Run workflow* with *publish* ticked does the same without a tag.
+
+The download link in the README always points to the newest release, and every
+copy of Subly offers it to its user within a day. The app compares version
+numbers, so a release only counts as new if the number went up.
 
 The app isn't registered with Apple, so people have to click *Open Anyway* the
 first time. If you join the Apple Developer Program, add these repository secrets

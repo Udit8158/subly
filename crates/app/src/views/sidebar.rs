@@ -4,6 +4,7 @@ use dioxus::prelude::*;
 use subly_core::job::Phase;
 
 use super::parts::{Bar, DragStrip, Glyph, Icon};
+use super::update::UpdateCard;
 use crate::model::{JobId, Screen};
 use crate::state::use_app;
 use crate::words;
@@ -33,6 +34,7 @@ pub fn Sidebar() -> Element {
                     }
                 }
             }
+            UpdateCard {}
             button {
                 class: "side-button",
                 r#type: "button",

@@ -8,3 +8,4 @@ pub mod setup;
 pub mod sidebar;
 pub mod timeline;
 pub mod transcript;
+pub mod update;

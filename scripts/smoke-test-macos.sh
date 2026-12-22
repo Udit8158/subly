@@ -48,7 +48,7 @@ cat "$work/log.txt"
 
 # A window that stays blank is as bad as a crash, so read what is on screen.
 last=$shots/after-12s.png
-if [[ -f $last ]] && words=$(swift "$(dirname "$0")/read-screenshot.swift" "$last"); then
+if [[ -f $last ]] && words=$(swift "$(dirname "$0")/screen.swift" read "$last"); then
   echo "On screen (% across, % down, words):"
   echo "$words"
   if [[ $words != *"Add videos"* ]]; then

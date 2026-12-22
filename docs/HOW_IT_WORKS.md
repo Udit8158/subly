@@ -103,6 +103,7 @@ crates/core    the engine: no windows, no buttons, fully tested
   cache.rs       remembering finished work
   pipeline.rs    runs all of the above side by side
   job.rs         turns events into the state the app draws
+  update.rs      replacing the app with a newer version
 crates/app     the window, written with Dioxus
 ```
 

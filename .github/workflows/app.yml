@@ -147,7 +147,9 @@ jobs:
       - name: Start the finished app
         run: scripts/smoke-test-macos.sh dist/Subly.dmg dist/screenshots
 
-      # Runs scripts/e2e-macos.sh against dist/Subly.app once that exists.
+      - name: Let an old version update itself
+        run: scripts/update-test-macos.sh dist/Subly.dmg dist/screenshots
+
       - name: Subtitle a real clip
         if: hashFiles('scripts/e2e-macos.sh') != ''
         run: scripts/e2e-macos.sh dist/Subly.app

@@ -11,14 +11,17 @@ use std::time::{Duration, Instant};
 
 use dioxus::prelude::*;
 use subly_core::event::{ErrorKind, Event, UserError};
+use subly_core::job::Phase;
 use subly_core::key::{self, ApiKey, KeySource};
 use subly_core::models::{self, Download, ModelId};
 use subly_core::pipeline::{self, JobHandle};
 use subly_core::settings::Settings;
 use subly_core::system::SystemInfo;
+use subly_core::update::{self, Update};
 use tokio::sync::mpsc::{unbounded_channel, UnboundedReceiver, UnboundedSender};
 
 use crate::model::{Draft, JobId, Queue, Screen};
+use crate::zoom::{self, Zoom};
 
 /// News from a background thread.
 enum Message {
@@ -28,6 +31,10 @@ enum Message {
     KeySaved(Result<ApiKey, UserError>),
     Downloading(Download),
     DownloadEnded(Result<PathBuf, UserError>),
+    UpdateChecked { result: Result<Option<Update>, UserError>, quiet: bool },
+    UpdateDownloading(f32),
+    UpdateDownloaded(Result<PathBuf, UserError>),
+    UpdateInstalled(Result<(), UserError>),
 }
 
 #[derive(Debug, Clone, PartialEq)]
@@ -36,6 +43,36 @@ pub enum KeyState {
     Missing,
     Saving,
     Ready { masked: String, source: KeySource },
+}
+
+/// Where a new version of Subly itself stands.
+#[derive(Debug, Clone, PartialEq)]
+pub enum UpdateState {
+    Unknown,
+    Checking,
+    Newest,
+    CheckFailed(UserError),
+    Available(Update),
+    Downloading(Update, f32),
+    /// Downloaded, and waiting for a good moment to restart.
+    Ready(Update, PathBuf),
+    Installing(Update),
+    /// The file is there if only the last step went wrong.
+    Failed(Update, UserError, Option<PathBuf>),
+}
+
+impl UpdateState {
+    /// Nothing is under way that a check could disturb.
+    fn is_settled(&self) -> bool {
+        matches!(
+            self,
+            Self::Unknown
+                | Self::Checking
+                | Self::Newest
+                | Self::CheckFailed(_)
+                | Self::Available(_)
+        )
+    }
 }
 
 /// A speech model being fetched from the setup or settings screen.
@@ -71,6 +108,7 @@ pub struct App {
     pub pausing: Signal<bool>,
     /// Ticks once a second while a job runs, for clocks.
     pub now: Signal<Instant>,
+    pub update: Signal<UpdateState>,
     handle: Signal<Option<JobHandle>>,
     sender: Signal<UnboundedSender<Message>>,
 }
@@ -98,6 +136,7 @@ pub fn use_app_provider() -> App {
             set_up: Signal::new(false),
             pausing: Signal::new(false),
             now: Signal::new(Instant::now()),
+            update: Signal::new(UpdateState::Unknown),
             handle: Signal::new(None),
             sender: Signal::new(sender),
         }
@@ -113,6 +152,12 @@ pub fn use_app_provider() -> App {
             }
             app.run_next();
             tokio::time::sleep(Duration::from_millis(80)).await;
+        }
+    });
+    use_future(move || async move {
+        loop {
+            app.check_for_update(true);
+            tokio::time::sleep(Duration::from_secs(24 * 60 * 60)).await;
         }
     });
     use_future(move || async move {
@@ -205,6 +250,46 @@ impl App {
                     _ => self.download.set(None),
                 }
             }
+            Message::UpdateChecked { result, quiet } => {
+                if self.update.peek().is_settled() {
+                    match result {
+                        Ok(Some(update)) => self.update.set(UpdateState::Available(update)),
+                        Ok(None) => self.update.set(UpdateState::Newest),
+                        // Being offline is no reason to bother anyone.
+                        Err(_) if quiet => {}
+                        Err(error) => self.update.set(UpdateState::CheckFailed(error)),
+                    }
+                }
+            }
+            Message::UpdateDownloading(done) => {
+                if let UpdateState::Downloading(_, progress) = &mut *self.update.write() {
+                    *progress = done;
+                }
+            }
+            Message::UpdateDownloaded(result) => {
+                let UpdateState::Downloading(update, _) = self.update.peek().clone() else {
+                    return;
+                };
+                match result {
+                    Ok(file) => {
+                        self.update.set(UpdateState::Ready(update, file));
+                        if self.nothing_to_lose() {
+                            self.install_update();
+                        }
+                    }
+                    Err(error) => self.update.set(UpdateState::Failed(update, error, None)),
+                }
+            }
+            Message::UpdateInstalled(result) => match result {
+                Ok(()) => restart(),
+                Err(error) => {
+                    let UpdateState::Installing(update) = self.update.peek().clone() else {
+                        return;
+                    };
+                    let file = update::downloaded_file();
+                    self.update.set(UpdateState::Failed(update, error, Some(file)));
+                }
+            },
         }
     }
 
@@ -239,6 +324,10 @@ impl App {
         let held = self.download.peek().as_ref().filter(|d| d.is_running()).map(|d| d.model);
         // Checked first so an idle queue isn't marked as changed.
         if self.queue.peek().running().is_some() || self.queue.peek().jobs.is_empty() {
+            return;
+        }
+        // Subly is about to restart.
+        if matches!(*self.update.peek(), UpdateState::Installing(_)) {
             return;
         }
         let next = self.queue.write().start_next(held, Instant::now());
@@ -304,6 +393,57 @@ impl App {
         }
     }
 
+    pub fn zoom(self, change: Zoom) {
+        self.change_settings(|s| s.zoom = zoom::step(s.zoom, change));
+    }
+
+    /// `quiet` when it wasn't the user who asked.
+    pub fn check_for_update(mut self, quiet: bool) {
+        if !self.update.peek().is_settled() {
+            return;
+        }
+        if !quiet {
+            self.update.set(UpdateState::Checking);
+        }
+        self.in_background(move |_| Message::UpdateChecked { result: update::check(), quiet });
+    }
+
+    /// Download the new version. It installs itself right away unless that
+    /// would interrupt something.
+    pub fn start_update(mut self) {
+        let update = match &*self.update.peek() {
+            UpdateState::Available(u) | UpdateState::Failed(u, _, None) => u.clone(),
+            _ => return,
+        };
+        self.update.set(UpdateState::Downloading(update.clone(), 0.0));
+        self.in_background(move |sender| {
+            let mut last = 0.0;
+            Message::UpdateDownloaded(update::download(&update, |done| {
+                if done - last >= 0.01 {
+                    last = done;
+                    let _ = sender.send(Message::UpdateDownloading(done));
+                }
+            }))
+        });
+    }
+
+    pub fn install_update(mut self) {
+        let UpdateState::Ready(update, file) = self.update.peek().clone() else { return };
+        if self.queue.peek().running().is_some() {
+            return;
+        }
+        self.update.set(UpdateState::Installing(update.clone()));
+        self.in_background(move |_| {
+            Message::UpdateInstalled(update::install_over_this_app(&file, &update))
+        });
+    }
+
+    /// No video is chosen, waiting, paused or being worked on.
+    fn nothing_to_lose(&self) -> bool {
+        self.draft.peek().files.is_empty()
+            && self.queue.peek().jobs.iter().all(|j| j.state.phase == Phase::Finished)
+    }
+
     pub fn download_model(mut self, model: ModelId) {
         if self.download.peek().as_ref().is_some_and(|d| d.is_running()) {
             return;
@@ -363,6 +503,16 @@ impl App {
     pub fn engine_is_downloading(&self) -> bool {
         self.queue.read().running().is_some_and(|j| j.state.download.is_some())
     }
+}
+
+/// Close this version and open the one that has just taken its place.
+fn restart() {
+    if let Some(app) = update::running_app() {
+        if let Err(e) = update::reopen_after_exit(&app) {
+            eprintln!("couldn't reopen Subly: {e}");
+        }
+    }
+    dioxus::desktop::window().close();
 }
 
 fn key_state(key: Option<ApiKey>) -> KeyState {

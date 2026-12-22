@@ -27,5 +27,6 @@ mod speech;
 mod srt;
 pub mod system;
 mod translate;
+pub mod update;
 
 pub use cache::prune as prune_cache;

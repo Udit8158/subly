@@ -239,6 +239,11 @@ fn Steps(steps: Vec<Step>) -> Element {
 fn StepItem(step: Step) -> Element {
     use subly_core::job::StepKind;
     let (name, explained) = words::step_name(step.kind);
+    // "3 of 12 chunks" is just "3 of 12" when there is little room.
+    let (count, unit) = match step.detail.strip_suffix(" chunks") {
+        Some(count) if count.contains(" of ") => (count, " chunks"),
+        _ => (step.detail.as_str(), ""),
+    };
     let (class, says) = match step.status {
         StepStatus::Pending => ("pending", "not started"),
         StepStatus::Active => ("active", "in progress"),
@@ -277,7 +282,10 @@ fn StepItem(step: Step) -> Element {
             }
             span { class: "step-words", "aria-hidden": "true",
                 span { class: "step-name", "{name}" }
-                span { class: "step-detail tabular", "{step.detail}" }
+                span { class: "step-detail tabular",
+                    "{count}"
+                    span { class: "step-unit", "{unit}" }
+                }
             }
         }
     }
