@@ -1,0 +1,26 @@
+[workspace]
+resolver = "2"
+members = ["crates/core", "crates/app"]
+
+[workspace.package]
+version = "3.0.0"
+edition = "2021"
+rust-version = "1.88"
+repository = "https://github.com/Udit8158/subly"
+
+[workspace.dependencies]
+anyhow = "1"
+serde = { version = "1", features = ["derive"] }
+serde_json = "1"
+
+# whisper.cpp and the audio math are unusably slow without optimisation, so
+# dependencies are always optimised, even in debug builds.
+[profile.dev.package."*"]
+opt-level = 3
+debug = false
+
+[profile.release]
+opt-level = 3
+lto = "thin"
+codegen-units = 1
+strip = true
