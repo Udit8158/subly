@@ -172,13 +172,11 @@ impl App {
                     self.change_settings(|s| s.model = Some(pick.unwrap_or(best)));
                 }
                 self.system.set(Some(info));
+                self.skip_setup_if_ready();
             }
             Message::Key(found) => {
                 self.key.set(key_state(found));
-                if !*self.set_up.peek() {
-                    let ready = self.is_ready() || subly_core::demo::enabled();
-                    self.set_up.set(ready);
-                }
+                self.skip_setup_if_ready();
             }
             Message::KeySaved(result) => match result {
                 Ok(saved) => {
@@ -207,6 +205,13 @@ impl App {
                     _ => self.download.set(None),
                 }
             }
+        }
+    }
+
+    /// Called as each startup check comes in, in whatever order they do.
+    fn skip_setup_if_ready(&mut self) {
+        if !*self.set_up.peek() && (self.is_ready() || subly_core::demo::enabled()) {
+            self.set_up.set(true);
         }
     }
 
@@ -365,21 +370,4 @@ fn key_state(key: Option<ApiKey>) -> KeyState {
         Some(k) => KeyState::Ready { masked: k.masked(), source: k.source },
         None => KeyState::Missing,
     }
-}
-
-/// Whether the program that reads audio out of videos can be found: it ships
-/// inside the app, and development builds use the one on the PATH. Looks in
-/// the same places as the engine, in the same order.
-pub fn audio_reader_found() -> bool {
-    if let Some(path) = std::env::var_os("SUBLY_FFMPEG") {
-        return std::path::Path::new(&path).is_file();
-    }
-    let bundled = std::env::current_exe()
-        .ok()
-        .and_then(|exe| Some(exe.parent()?.join("ffmpeg")))
-        .is_some_and(|p| p.is_file());
-    bundled
-        || std::env::var_os("PATH").is_some_and(|path| {
-            std::env::split_paths(&path).any(|dir| dir.join("ffmpeg").is_file())
-        })
 }

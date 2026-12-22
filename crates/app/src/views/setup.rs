@@ -6,7 +6,7 @@ use subly_core::key::KeySource;
 use subly_core::models::{self, ModelSpec};
 
 use super::parts::{Bar, DragStrip, Glyph, Icon, Meter};
-use crate::state::{audio_reader_found, use_app, KeyState};
+use crate::state::{use_app, KeyState};
 use crate::{platform, words};
 
 const KEYS_PAGE: &str = "https://platform.openai.com/api-keys";
@@ -24,7 +24,7 @@ pub fn Setup() -> Element {
     let app = use_app();
     let mut set_up = app.set_up;
     let system = app.system.read();
-    let reader = use_hook(audio_reader_found);
+    let reader = system.as_ref().map(|s| s.audio_reader);
     let has_model = app.settings.read().model.is_some_and(|m| app.installed.read().contains(&m));
     let key_state = app.key.read();
     let has_key = matches!(*key_state, KeyState::Ready { .. });
@@ -58,12 +58,16 @@ pub fn Setup() -> Element {
                         },
                     }
                     CheckRow {
-                        state: if reader { Check::Ready } else { Check::Problem },
+                        state: match reader {
+                            Some(true) => Check::Ready,
+                            Some(false) => Check::Problem,
+                            None => Check::Looking,
+                        },
                         title: "Audio reader",
-                        detail: if reader {
-                            "Built in. Opens almost any video or audio file."
-                        } else {
-                            "Missing from this copy of Subly. Please download the app again."
+                        detail: match reader {
+                            Some(true) => "Built in. Opens almost any video or audio file.",
+                            Some(false) => "It didn't start. Please download Subly again.",
+                            None => "Checking…",
                         },
                     }
                     CheckRow {
@@ -165,6 +169,8 @@ fn ModelCard(spec: ModelSpec, recommended: bool, can_delete: bool) -> Element {
     let busy = download.as_ref().is_some_and(|d| d.is_running()) || app.engine_is_downloading();
     let mine = download.filter(|d| d.model == id);
     let size = words::file_size(spec.bytes);
+    // Downloading a model again takes a while, so one click isn't enough.
+    let mut sure = use_signal(|| false);
     let in_use = app.queue.read().running().is_some_and(|j| j.model() == Some(id));
 
     rsx! {
@@ -192,18 +198,35 @@ fn ModelCard(spec: ModelSpec, recommended: bool, can_delete: bool) -> Element {
             }
             div { class: "model-side",
                 if installed {
-                    span { class: "on-mac",
-                        Icon { glyph: Glyph::Check }
-                        "On this Mac"
+                    if !sure() {
+                        span { class: "on-mac",
+                            Icon { glyph: Glyph::Check }
+                            "On this Mac"
+                        }
                     }
-                    if can_delete {
+                    if can_delete && sure() && !in_use {
+                        button {
+                            class: "button small",
+                            r#type: "button",
+                            aria_label: "Yes, delete {spec.name}, {size}",
+                            onclick: move |_| {
+                                sure.set(false);
+                                app.delete_model(id);
+                            },
+                            "Delete {size}"
+                        }
+                    } else if can_delete {
                         button {
                             class: "icon-button",
                             r#type: "button",
                             title: if in_use { "In use right now" } else { "Delete this download" },
                             aria_label: "Delete {spec.name}, {size}",
                             disabled: in_use,
-                            onclick: move |_| app.delete_model(id),
+                            onclick: move |_| async move {
+                                sure.set(true);
+                                tokio::time::sleep(std::time::Duration::from_secs(4)).await;
+                                sure.set(false);
+                            },
                             Icon { glyph: Glyph::Trash }
                         }
                     }

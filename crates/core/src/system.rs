@@ -11,6 +11,8 @@ pub struct SystemInfo {
     pub chip: String,
     pub ram_gb: f64,
     pub free_disk_gb: f64,
+    /// The ffmpeg inside the app starts.
+    pub audio_reader: bool,
 }
 
 impl SystemInfo {
@@ -19,6 +21,7 @@ impl SystemInfo {
             chip: chip_name(),
             ram_gb: total_ram_bytes() as f64 / (1u64 << 30) as f64,
             free_disk_gb: free_disk_bytes(&crate::paths::data_dir()).unwrap_or(0) as f64 / 1e9,
+            audio_reader: crate::audio::works(),
         }
     }
 }

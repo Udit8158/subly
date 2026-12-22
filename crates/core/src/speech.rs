@@ -132,16 +132,16 @@ impl Window {
     }
 }
 
-/// Turn quiet passages up to an ordinary speaking level.
+/// Turn quiet passages up to the low end of ordinary speech.
 ///
 /// Both models judge a sound against the louder ones around it, so somebody
 /// whispering after an argument would be missed. The volume changes slowly and
-/// only ever goes up, and what is already loud stays exactly as it was.
+/// only ever goes up, and speech at a normal level stays exactly as it was.
 pub fn even_out(audio: &mut [f32]) {
     const BLOCK: usize = SAMPLE_RATE / 4;
     /// Blocks looked at on either side, so a pause between words isn't pumped up.
     const AROUND: usize = 3;
-    const TARGET: f32 = 0.08; // about -22 dB
+    const TARGET: f32 = 0.035; // about -29 dB
     const MOST: f32 = 18.0; // about 25 dB
 
     let blocks: Vec<(f32, f32)> = audio
@@ -298,7 +298,7 @@ mod tests {
         even_out(&mut audio);
         let level = |a: &[f32]| (a.iter().map(|s| s * s).sum::<f32>() / a.len() as f32).sqrt();
         assert_eq!(audio[..3 * SAMPLE_RATE], before[..3 * SAMPLE_RATE]);
-        assert!((level(&audio[6 * SAMPLE_RATE..]) - 0.08).abs() < 0.005);
+        assert!((level(&audio[6 * SAMPLE_RATE..]) - 0.035).abs() < 0.002);
         assert!(audio.iter().all(|s| s.abs() <= 1.0));
         even_out(&mut []);
         even_out(&mut [0.0; 10]);

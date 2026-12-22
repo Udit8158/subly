@@ -62,6 +62,17 @@ fn ffmpeg() -> PathBuf {
         .unwrap_or_else(|| "ffmpeg".into())
 }
 
+/// Whether ffmpeg is there and starts.
+pub fn works() -> bool {
+    Command::new(ffmpeg())
+        .arg("-version")
+        .stdin(Stdio::null())
+        .stdout(Stdio::null())
+        .stderr(Stdio::null())
+        .status()
+        .is_ok_and(|s| s.success())
+}
+
 fn ffmpeg_missing(error: std::io::Error) -> UserError {
     UserError::new(
         ErrorKind::Internal,
