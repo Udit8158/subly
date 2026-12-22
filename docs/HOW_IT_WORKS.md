@@ -51,6 +51,9 @@ the stretches of speech side by side, fills those 30 seconds with nothing but
 talking, and moves the times back afterwards. That is both faster and more
 accurate.
 
+Quiet passages are turned up first. Otherwise someone whispering right after an
+argument would be missed.
+
 Then a clean-up removes what Whisper still invents: stock phrases such as
 "thanks for watching", the same line over and over, and long drawn-out sounds.
 
@@ -63,10 +66,10 @@ come back, so a translation can't end up at the wrong moment.
 
 ## 5. Save
 
-Lines are kept on screen long enough to read, never overlap, and long ones are
-broken in two. The file is named after the video. If a file with that name is
-there already and you have edited it, yours is left alone and the new one gets a
-number.
+Long stretches are divided where a sentence ends. Lines stay on screen long
+enough to read, never overlap, and wide ones are broken in two. The file is named
+after the video. If a file with that name is there already and you have edited
+it, yours is left alone and the new one gets a number.
 
 ## What makes it fast
 
