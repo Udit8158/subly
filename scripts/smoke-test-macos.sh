@@ -45,4 +45,17 @@ for second in 4 12; do
   screencapture -x "$shots/after-${second}s.png" || echo "(no screenshot: screencapture isn't allowed here)"
 done
 cat "$work/log.txt"
+
+# A window that stays blank is as bad as a crash, so read what is on screen.
+last=$shots/after-12s.png
+if [[ -f $last ]] && words=$(swift "$(dirname "$0")/read-screenshot.swift" "$last"); then
+  echo "On screen (% across, % down, words):"
+  echo "$words"
+  if [[ $words != *"Add videos"* ]]; then
+    echo "Subly is running, but its window isn't on the screen" >&2
+    exit 1
+  fi
+else
+  echo "(couldn't read the screen, so nobody has checked what the window shows)"
+fi
 echo "Subly started and was still running after $SECONDS s"
