@@ -30,6 +30,8 @@ pub struct VoiceDetector {
 
 impl VoiceDetector {
     pub fn new() -> Result<Self, UserError> {
+        // whisper.cpp prints pages of detail to stderr otherwise.
+        whisper_rs::install_logging_hooks();
         // whisper.cpp can only read this model from a file.
         let path = paths::data_dir().join("voice-detector-5.1.2.bin");
         if fs::metadata(&path).map_or(true, |m| m.len() != MODEL.len() as u64) {
@@ -127,6 +129,42 @@ impl Window {
             }
         }
         (at > 0.3).then_some(Window { pieces })
+    }
+}
+
+/// Turn quiet passages up to an ordinary speaking level.
+///
+/// Both models judge a sound against the louder ones around it, so somebody
+/// whispering after an argument would be missed. The volume changes slowly and
+/// only ever goes up, and what is already loud stays exactly as it was.
+pub fn even_out(audio: &mut [f32]) {
+    const BLOCK: usize = SAMPLE_RATE / 4;
+    /// Blocks looked at on either side, so a pause between words isn't pumped up.
+    const AROUND: usize = 3;
+    const TARGET: f32 = 0.08; // about -22 dB
+    const MOST: f32 = 18.0; // about 25 dB
+
+    let blocks: Vec<(f32, f32)> = audio
+        .chunks(BLOCK)
+        .map(|b| {
+            let power = b.iter().map(|s| s * s).sum::<f32>() / b.len() as f32;
+            (power.sqrt(), b.iter().fold(0.0f32, |p, s| p.max(s.abs())))
+        })
+        .collect();
+    let gains: Vec<f32> = (0..blocks.len())
+        .map(|i| {
+            let near = &blocks[i.saturating_sub(AROUND)..(i + AROUND + 1).min(blocks.len())];
+            let level = near.iter().fold(1e-6f32, |m, b| m.max(b.0));
+            let peak = near.iter().fold(1e-6f32, |m, b| m.max(b.1));
+            (TARGET / level).min(0.99 / peak).clamp(1.0, MOST)
+        })
+        .collect();
+    for (i, sample) in audio.iter_mut().enumerate() {
+        // Glide from the middle of one block to the middle of the next.
+        let at = (i as f32 / BLOCK as f32 - 0.5).max(0.0);
+        let (block, part) = (at as usize, at.fract());
+        let next = gains[(block + 1).min(gains.len() - 1)];
+        *sample *= gains[block] * (1.0 - part) + next * part;
     }
 }
 
@@ -248,6 +286,22 @@ mod tests {
         assert!((rest.to_source(0, 0.0) - w.to_source(1, 6.0)).abs() < 1e-6);
         assert!((rest.seconds() - (w.seconds() - 6.0)).abs() < 1e-6);
         assert!(w.rest_from(w.seconds() - 0.1).is_none());
+    }
+
+    #[test]
+    fn quiet_passages_come_up_and_loud_ones_stay() {
+        let tone = |level: f32| {
+            (0..4 * SAMPLE_RATE).map(move |i| (i as f32 * 0.1).sin() * level * 2f32.sqrt())
+        };
+        let mut audio: Vec<f32> = tone(0.2).chain(tone(0.01)).collect();
+        let before = audio.clone();
+        even_out(&mut audio);
+        let level = |a: &[f32]| (a.iter().map(|s| s * s).sum::<f32>() / a.len() as f32).sqrt();
+        assert_eq!(audio[..3 * SAMPLE_RATE], before[..3 * SAMPLE_RATE]);
+        assert!((level(&audio[6 * SAMPLE_RATE..]) - 0.08).abs() < 0.005);
+        assert!(audio.iter().all(|s| s.abs() <= 1.0));
+        even_out(&mut []);
+        even_out(&mut [0.0; 10]);
     }
 
     #[test]

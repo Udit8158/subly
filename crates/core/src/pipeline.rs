@@ -323,7 +323,8 @@ fn prepare_chunks(
             decoder.skip(count)?;
             continue;
         }
-        let audio = decoder.read(count)?;
+        let mut audio = decoder.read(count)?;
+        speech::even_out(&mut audio);
         let speech = detector.detect(&audio)?;
         let windows = speech::pack(&speech, &audio);
         if out.send(Ok(Prepared { chunk, audio, speech, windows })).is_err() {
