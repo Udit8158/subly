@@ -204,9 +204,19 @@ fn talking_in(window: &Window, speech: &[Span]) -> f64 {
         .sum()
 }
 
+/// Seconds of detected speech between two moments of one piece of a window.
+fn talking_between(window: &Window, piece: usize, from: f64, to: f64, speech: &[Span]) -> f64 {
+    let (from, to) = (window.to_source(piece, from), window.to_source(piece, to));
+    speech.iter().map(|s| (s.end.min(to) - s.start.max(from)).max(0.0)).sum()
+}
+
 /// Put a phrase back at the time it was said. If it crosses a silence that was
 /// cut out, it becomes one line on each side.
 fn place(phrase: &Phrase, window: &Window, speech: &[Span]) -> Vec<Heard> {
+    /// With less talking than this on one side of a silence, the time mark was
+    /// just a little off, and dividing there would tear a word apart.
+    const SLIVER: f64 = 0.6;
+
     let line = |start: f64, end: f64, text: &str| {
         let span = tighten(Span::new(start, end), speech);
         Heard {
@@ -217,34 +227,43 @@ fn place(phrase: &Phrase, window: &Window, speech: &[Span]) -> Vec<Heard> {
             no_speech: phrase.no_speech,
         }
     };
-    // Marks are accurate to about a tenth of a second. Nudging inwards keeps a
-    // phrase that ends right at a seam from reaching into the next piece.
-    let nudge = (0.15f64).min((phrase.end - phrase.start) / 4.0);
-    let first = window.piece_at(phrase.start + nudge);
-    let last = window.piece_at(phrase.end - nudge).max(first);
+    let first = window.piece_at(phrase.start);
+    let last = window.piece_at(phrase.end).max(first);
+    let talking = |i: usize, from: f64| {
+        let end = window.pieces.get(i + 1).map_or(phrase.end, |next| next.at.min(phrase.end));
+        talking_between(window, i, from.max(window.pieces[i].at), end, speech)
+    };
 
     let mut out = vec![];
     let mut rest = phrase.text.as_str();
-    let mut from = phrase.start.max(window.pieces[first].at);
+    let mut from = phrase.start;
     for i in first..last {
-        let seam = window.pieces[i + 1].at;
-        let share = (seam - from) / (phrase.end - from).max(0.01);
-        let at = split_point(rest, share);
-        if at > 0 && at < rest.len() {
+        let before = talking(i, from);
+        let after: f64 = (i + 1..=last).map(|j| talking(j, from)).sum();
+        let mut at = split_point(rest, before / (before + after).max(0.01));
+        // A short side is still a line of its own if a sentence ends there.
+        if !rest[..at].ends_with(ends_a_phrase) {
+            if before < SLIVER && before <= after {
+                at = 0;
+            } else if after < SLIVER {
+                at = rest.len();
+            }
+        }
+        if at > 0 {
             out.push(line(window.to_source(i, from), window.pieces[i].source.end, &rest[..at]));
             rest = &rest[at..];
-            from = seam;
-        } else if at == 0 {
-            // Too little on this side of the seam to be a line of its own.
-            from = seam;
-        } else {
-            // All of it was said before the silence.
-            out.push(line(window.to_source(i, from), window.pieces[i].source.end, rest));
+        }
+        if rest.is_empty() {
             return out;
         }
+        from = window.pieces[i + 1].at;
     }
     out.push(line(window.to_source(last, from), window.to_source(last, phrase.end), rest));
     out
+}
+
+fn ends_a_phrase(c: char) -> bool {
+    matches!(c, '。' | '、' | '！' | '？' | '!' | '?' | '…' | ' ' | '\u{3000}')
 }
 
 /// Where to divide text so that about `share` of the talking comes before.
@@ -260,7 +279,6 @@ fn split_point(text: &str, share: f64) -> usize {
     let wanted = share * total;
     let mut so_far = 0.0;
     let mut best = (f64::INFINITY, 0);
-    let ends = |c: char| matches!(c, '。' | '、' | '！' | '？' | '!' | '?' | '…' | ' ' | '　');
     let mut consider = |distance: f64, at: usize| {
         if distance < best.0 {
             best = (distance, at);
@@ -269,7 +287,7 @@ fn split_point(text: &str, share: f64) -> usize {
     consider(wanted, 0);
     for (i, c) in text.char_indices() {
         so_far += weight(c);
-        let bonus = if ends(c) { 4.0 } else { 0.0 };
+        let bonus = if ends_a_phrase(c) { 4.0 } else { 0.0 };
         consider((so_far - wanted).abs() - bonus, i + c.len_utf8());
     }
     best.1
@@ -356,6 +374,25 @@ mod tests {
         let next = place(&phrase(2.44, 5.0, "さようなら"), window, &speech);
         assert_eq!(next.len(), 1, "{next:?}");
         assert!(next[0].start >= 100.0);
+    }
+
+    #[test]
+    fn a_word_is_never_torn_apart_by_a_slightly_wrong_time_mark() {
+        let speech = [Span::new(10.0, 14.0), Span::new(100.0, 104.0)];
+        let window = &speech::pack(&speech, &vec![0.0; 120 * SAMPLE_RATE])[0];
+        // The seam is at 4.5 s, and the talking before it stops at 4.25 s.
+        for start in [4.0, 4.2, 4.45] {
+            let lines = place(&phrase(start, 8.5, "自然主義者や哲学者たちは"), window, &speech);
+            assert_eq!(lines.len(), 1, "{lines:?}");
+            assert_eq!(lines[0].start, 100.0);
+        }
+        let lines = place(&phrase(0.2, 5.0, "自然主義者や哲学者たちは"), window, &speech);
+        assert_eq!(lines.len(), 1, "{lines:?}");
+        assert!(lines[0].end < 14.5);
+        // A short answer that is a sentence by itself does stay where it was.
+        let lines = place(&phrase(3.8, 8.5, "はい。それでは始めましょうか"), window, &speech);
+        assert_eq!(lines[0].text, "はい。");
+        assert!(lines[0].end < 14.5 && lines[1].start == 100.0, "{lines:?}");
     }
 
     #[test]
