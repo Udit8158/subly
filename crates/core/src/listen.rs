@@ -210,12 +210,14 @@ fn talking_between(window: &Window, piece: usize, from: f64, to: f64, speech: &[
     speech.iter().map(|s| (s.end.min(to) - s.start.max(from)).max(0.0)).sum()
 }
 
-/// Put a phrase back at the time it was said. If it crosses a silence that was
-/// cut out, it becomes one line on each side.
+/// Put a phrase back at the time it was said. If it crosses a long silence that
+/// was cut out, it becomes one line on each side.
 fn place(phrase: &Phrase, window: &Window, speech: &[Span]) -> Vec<Heard> {
     /// With less talking than this on one side of a silence, the time mark was
     /// just a little off, and dividing there would tear a word apart.
     const SLIVER: f64 = 0.6;
+    /// Someone catching their breath mid-sentence. The line stays whole.
+    const SHORT_PAUSE: f64 = 1.5;
 
     let line = |start: f64, end: f64, text: &str| {
         let span = tighten(Span::new(start, end), speech);
@@ -236,9 +238,14 @@ fn place(phrase: &Phrase, window: &Window, speech: &[Span]) -> Vec<Heard> {
 
     let mut out = vec![];
     let mut rest = phrase.text.as_str();
-    let mut from = phrase.start;
+    // Where the line being put together starts, and in which piece.
+    let (mut from, mut begin) = (phrase.start, first);
     for i in first..last {
-        let before = talking(i, from);
+        let pause = window.pieces[i + 1].source.start - window.pieces[i].source.end;
+        if pause < SHORT_PAUSE {
+            continue;
+        }
+        let before: f64 = (begin..=i).map(|j| talking(j, from)).sum();
         let after: f64 = (i + 1..=last).map(|j| talking(j, from)).sum();
         let mut at = split_point(rest, before / (before + after).max(0.01));
         // A short side is still a line of its own if a sentence ends there.
@@ -250,16 +257,85 @@ fn place(phrase: &Phrase, window: &Window, speech: &[Span]) -> Vec<Heard> {
             }
         }
         if at > 0 {
-            out.push(line(window.to_source(i, from), window.pieces[i].source.end, &rest[..at]));
+            let part =
+                line(window.to_source(begin, from), window.pieces[i].source.end, &rest[..at]);
+            divide_long(part, speech, &mut out);
             rest = &rest[at..];
         }
         if rest.is_empty() {
             return out;
         }
-        from = window.pieces[i + 1].at;
+        (from, begin) = (window.pieces[i + 1].at, i + 1);
     }
-    out.push(line(window.to_source(last, from), window.to_source(last, phrase.end), rest));
+    let part = line(window.to_source(begin, from), window.to_source(last, phrase.end), rest);
+    divide_long(part, speech, &mut out);
     out
+}
+
+/// Whisper sometimes returns two or three sentences as one line. That is too
+/// much to read at once, so it is divided where a sentence or clause ends.
+fn divide_long(line: Heard, speech: &[Span], out: &mut Vec<Heard>) {
+    const LONG: f64 = 7.0;
+    let total = line.text.chars().map(weight).sum::<f64>().max(1.0);
+    let mut so_far = 0.0;
+    let mut best = (f64::INFINITY, 0, 0.0);
+    for (i, c) in line.text.char_indices() {
+        so_far += weight(c);
+        let share = so_far / total;
+        if !ends_a_phrase(c) || !(0.2..=0.8).contains(&share) {
+            continue;
+        }
+        // The end of a sentence is worth being further from the middle for.
+        let off_centre = (share - 0.5).abs() + if c == '、' { 0.15 } else { 0.0 };
+        if off_centre < best.0 {
+            best = (off_centre, i + c.len_utf8(), share);
+        }
+    }
+    let (_, at, share) = best;
+    if line.end - line.start <= LONG || at == 0 {
+        out.push(line);
+        return;
+    }
+    let (left_end, right_start) = moment(Span::new(line.start, line.end), share, speech);
+    let part = |start, end, text: &str| Heard { start, end, text: text.trim().into(), ..line };
+    divide_long(part(line.start, left_end, &line.text[..at]), speech, out);
+    divide_long(part(right_start, line.end, &line.text[at..]), speech, out);
+}
+
+/// When `share` of the talking in `span` has been done: the end of what came
+/// before and the start of what comes after. The same moment, unless there is
+/// a pause right there.
+fn moment(span: Span, share: f64, speech: &[Span]) -> (f64, f64) {
+    const NEAR: f64 = 0.7;
+    let talk: Vec<Span> = speech
+        .iter()
+        .map(|s| Span::new(s.start.max(span.start), s.end.min(span.end)))
+        .filter(|s| s.end > s.start)
+        .collect();
+    let mut left = share * talk.iter().map(Span::seconds).sum::<f64>();
+    for (i, s) in talk.iter().enumerate() {
+        if left > s.seconds() {
+            left -= s.seconds();
+            continue;
+        }
+        let at = s.start + left;
+        return match (i.checked_sub(1).map(|p| talk[p]), talk.get(i + 1)) {
+            (Some(earlier), _) if at - s.start < NEAR => (earlier.end, s.start),
+            (_, Some(later)) if s.end - at < NEAR => (s.end, later.start),
+            _ => (at, at),
+        };
+    }
+    let at = span.start + share * span.seconds();
+    (at, at)
+}
+
+/// Roughly how long a character takes to say: kanji about twice as long as kana.
+fn weight(c: char) -> f64 {
+    match c {
+        '\u{4E00}'..='\u{9FFF}' => 2.0,
+        c if c.is_alphanumeric() => 1.0,
+        _ => 0.0,
+    }
 }
 
 fn ends_a_phrase(c: char) -> bool {
@@ -269,12 +345,6 @@ fn ends_a_phrase(c: char) -> bool {
 /// Where to divide text so that about `share` of the talking comes before.
 /// Moves to nearby punctuation if there is any.
 fn split_point(text: &str, share: f64) -> usize {
-    // Kanji take about twice as long to say as kana.
-    let weight = |c: char| match c {
-        '\u{4E00}'..='\u{9FFF}' => 2.0,
-        c if c.is_alphanumeric() => 1.0,
-        _ => 0.0,
-    };
     let total: f64 = text.chars().map(weight).sum();
     let wanted = share * total;
     let mut so_far = 0.0;
@@ -393,6 +463,55 @@ mod tests {
         let lines = place(&phrase(3.8, 8.5, "はい。それでは始めましょうか"), window, &speech);
         assert_eq!(lines[0].text, "はい。");
         assert!(lines[0].end < 14.5 && lines[1].start == 100.0, "{lines:?}");
+    }
+
+    #[test]
+    fn a_breath_in_the_middle_of_a_sentence_does_not_divide_it() {
+        let speech = [Span::new(10.0, 12.0), Span::new(13.4, 15.0), Span::new(60.0, 62.0)];
+        let window = &speech::pack(&speech, &vec![0.0; 120 * SAMPLE_RATE])[0];
+        assert_eq!(window.pieces.len(), 3);
+        let lines =
+            place(&phrase(0.2, 4.4, "多くの国が表彰台に上がれませんでした"), window, &speech);
+        assert_eq!(lines.len(), 1, "{lines:?}");
+        assert_eq!(lines[0].start, 10.0);
+        assert!((lines[0].end - 15.0).abs() < 0.2, "{lines:?}");
+        // The long silence after it still divides.
+        let lines = place(
+            &phrase(0.2, 7.0, "多くの国が表彰台に上がれませんでした。次です"),
+            window,
+            &speech,
+        );
+        assert_eq!(lines.len(), 2, "{lines:?}");
+        assert_eq!((lines[0].start, lines[1].start), (10.0, 60.0));
+    }
+
+    #[test]
+    fn long_lines_are_divided_where_a_sentence_ends() {
+        let heard = |start, end, text: &str| Heard {
+            start,
+            end,
+            text: text.into(),
+            confidence: -0.2,
+            no_speech: 0.0,
+        };
+        let divide = |line, speech: &[Span]| {
+            let mut out = vec![];
+            divide_long(line, speech, &mut out);
+            out
+        };
+        // Two sentences with a pause between them, at 14.0-14.6 s.
+        let speech = [Span::new(10.0, 14.0), Span::new(14.6, 24.0)];
+        let text = "技術は学習方法を提供します 生徒たちは教室に居ながらにして博物館の工芸品を見たり、水族館を訪れたりできます";
+        let lines = divide(heard(10.0, 24.0, text), &speech);
+        assert_eq!(lines[0].text, "技術は学習方法を提供します");
+        assert_eq!((lines[0].start, lines[0].end, lines[1].start), (10.0, 14.0, 14.6));
+        assert_eq!(lines.len(), 3, "{lines:?}");
+        assert!(lines[1].end == lines[2].start && lines[2].end == 24.0);
+        let whole: String = lines.iter().map(|l| l.text.as_str()).collect();
+        assert_eq!(whole, text.replace(' ', ""));
+        // Short lines, and long ones with nowhere to cut, stay as they are.
+        assert_eq!(divide(heard(0.0, 6.0, "はい。わかりました。"), &[]).len(), 1);
+        assert_eq!(divide(heard(0.0, 9.0, "多くの国が表彰台に上がれませんでした"), &[]).len(), 1);
     }
 
     #[test]
