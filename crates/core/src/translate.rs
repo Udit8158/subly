@@ -6,6 +6,7 @@
 //! a whole film.
 
 use std::collections::{BTreeMap, VecDeque};
+use std::sync::mpsc::{channel, RecvTimeoutError};
 use std::time::Duration;
 
 use serde::Deserialize;
@@ -62,6 +63,13 @@ pub struct Translator<'a> {
     failures: usize,
     stop: &'a Stop,
     notice: &'a (dyn Fn(String) + Sync),
+}
+
+struct HttpAnswer {
+    status: u16,
+    /// Seconds OpenAI asks us to wait.
+    retry_after: Option<f64>,
+    text: String,
 }
 
 /// Why one request didn't produce translations.
@@ -257,6 +265,44 @@ impl<'a> Translator<'a> {
         body
     }
 
+    /// Post to OpenAI from a thread of its own, so that Pause doesn't have to
+    /// wait for the answer. `None` means it was told to stop.
+    fn post(&self, body: Value) -> Option<Result<HttpAnswer, String>> {
+        let url = format!("{}/chat/completions", self.base);
+        let authorization = format!("Bearer {}", self.key);
+        let (tx, rx) = channel();
+        std::thread::spawn(move || {
+            let answer = crate::net::agent()
+                .post(&url)
+                .config()
+                .http_status_as_error(false)
+                .timeout_global(Some(Duration::from_secs(240)))
+                .build()
+                .header("Authorization", authorization)
+                .send_json(body)
+                .and_then(|mut r| {
+                    let retry_after =
+                        r.headers().get("retry-after").and_then(|v| v.to_str().ok()?.parse().ok());
+                    Ok(HttpAnswer {
+                        status: r.status().as_u16(),
+                        retry_after,
+                        text: r.body_mut().read_to_string()?,
+                    })
+                });
+            let _ = tx.send(answer.map_err(|e| e.to_string()));
+        });
+        loop {
+            match rx.recv_timeout(Duration::from_millis(100)) {
+                Ok(answer) => return Some(answer),
+                Err(RecvTimeoutError::Timeout) if self.stop.is_set() => return None,
+                Err(RecvTimeoutError::Timeout) => {}
+                Err(RecvTimeoutError::Disconnected) => {
+                    return Some(Err("the request stopped unexpectedly".into()))
+                }
+            }
+        }
+    }
+
     /// Send one request, waiting out whatever is likely to pass.
     fn send(&mut self, prompt: &str) -> Result<String, Problem> {
         let mut attempt = 0;
@@ -264,26 +310,13 @@ impl<'a> Translator<'a> {
             if self.stop.is_set() {
                 return Err(Problem::Fatal(UserError::cancelled()));
             }
-            let outcome = crate::net::agent()
-                .post(&format!("{}/chat/completions", self.base))
-                .config()
-                .http_status_as_error(false)
-                .timeout_global(Some(Duration::from_secs(240)))
-                .build()
-                .header("Authorization", format!("Bearer {}", self.key))
-                .send_json(self.body(prompt))
-                .and_then(|mut r| {
-                    let wait = r
-                        .headers()
-                        .get("retry-after")
-                        .and_then(|v| v.to_str().ok()?.parse::<f64>().ok());
-                    let status = r.status().as_u16();
-                    Ok((status, wait, r.body_mut().read_to_string()?))
-                });
+            let Some(outcome) = self.post(self.body(prompt)) else {
+                return Err(Problem::Fatal(UserError::cancelled()));
+            };
 
             let (problem, wait) = match outcome {
-                Ok((200, _, text)) => return self.read_reply(&text),
-                Ok((status, wait, text)) => {
+                Ok(HttpAnswer { status: 200, text, .. }) => return self.read_reply(&text),
+                Ok(HttpAnswer { status, retry_after: wait, text }) => {
                     let error: Value = serde_json::from_str(&text).unwrap_or_default();
                     let error = &error["error"];
                     let code = error["code"].as_str().unwrap_or_default();
@@ -346,7 +379,7 @@ impl<'a> Translator<'a> {
                         _ => return Err(Problem::Batch(detail)),
                     }
                 }
-                Err(e) => (e.to_string(), None),
+                Err(e) => (e, None),
             };
 
             attempt += 1;
@@ -590,6 +623,26 @@ mod tests {
             _ => echo(r),
         });
         assert_eq!(translate(&server, 2).lines.unwrap().len(), 2);
+    }
+
+    #[test]
+    fn pausing_does_not_wait_for_openai() {
+        let server = serve(|r, _| {
+            std::thread::sleep(Duration::from_secs(5));
+            echo(r)
+        });
+        let stop = Stop::default();
+        let notice = |_| {};
+        let mut t = Translator::new("sk-test".into(), Choice::Best, "", &stop, &notice);
+        t.base = server.url.clone();
+        let (begun, later) = (std::time::Instant::now(), stop.clone());
+        std::thread::spawn(move || {
+            std::thread::sleep(Duration::from_millis(200));
+            later.set();
+        });
+        let error = t.translate(&cues(2, 0), |_, _, _| {}).unwrap_err();
+        assert_eq!(error.kind, ErrorKind::Cancelled);
+        assert!(begun.elapsed() < Duration::from_secs(2));
     }
 
     #[test]

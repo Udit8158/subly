@@ -53,6 +53,11 @@ pub struct Stop {
 }
 
 impl Stop {
+    /// Something failed, so the rest of the job has no point.
+    pub fn set(&self) {
+        self.failed.store(true, Ordering::Relaxed);
+    }
+
     pub fn is_set(&self) -> bool {
         self.user.load(Ordering::Relaxed) || self.failed.load(Ordering::Relaxed)
     }
@@ -197,7 +202,7 @@ fn run(request: &JobRequest, stop: &Stop, emit: &Emit) -> Result<Event, UserErro
                     }))
                     .unwrap_or_else(|p| Err(UserError::internal(panic_text(&*p))));
                     if result.is_err() {
-                        stop.failed.store(true, Ordering::Relaxed);
+                        stop.set();
                     }
                     result
                 });
@@ -216,7 +221,7 @@ fn run(request: &JobRequest, stop: &Stop, emit: &Emit) -> Result<Event, UserErro
                     &|| usage(emit),
                 );
                 if heard.is_err() {
-                    stop.failed.store(true, Ordering::Relaxed);
+                    stop.set();
                 }
                 let translated = translation
                     .join()
@@ -232,7 +237,7 @@ fn run(request: &JobRequest, stop: &Stop, emit: &Emit) -> Result<Event, UserErro
             })
         })();
         if result.is_err() {
-            stop.failed.store(true, Ordering::Relaxed);
+            stop.set();
         }
         let cues = result?;
 
