@@ -56,7 +56,8 @@ scripts/e2e-macos.sh            # subtitles a clip spoken by the Mac's Japanese 
 ## Releases
 
 GitHub builds the app on an Apple silicon Mac for every push. To publish one for
-everybody, raise `version` in `Cargo.toml`, then push a tag:
+everybody, raise `version` in `Cargo.toml`, say what changed in `CHANGELOG.md`
+(it becomes the release page), then push a tag:
 
 ```bash
 git tag v3.1.0 && git push origin v3.1.0

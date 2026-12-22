@@ -199,7 +199,11 @@ jobs:
           fi
           (cd dist && sha256sum --check Subly.dmg.sha256)
           if ! gh release view "$tag" >/dev/null 2>&1; then
-            cat >notes.md <<'NOTES'
+            # This version's part of the changelog, then how to install it.
+            awk -v v="## $version" '$0 == v {on = 1; print "## What'"'"'s new"; next} /^## / {on = 0} on' CHANGELOG.md >notes.md
+            cat >>notes.md <<'NOTES'
+          ## Install
+
           **Download `Subly.dmg` below**, open it, and drag Subly onto Applications.
           For Macs with an Apple chip (M1 or newer) and macOS 13 or later.
 
