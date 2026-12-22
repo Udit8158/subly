@@ -180,6 +180,11 @@ jobs:
         with:
           name: Subly.dmg
           path: dist
+      - uses: actions/download-artifact@v7
+        continue-on-error: true
+        with:
+          name: screenshots
+          path: dist/screenshots
       - name: Create or update the release
         env:
           GH_TOKEN: ${{ github.token }}
@@ -192,14 +197,27 @@ jobs:
           fi
           (cd dist && sha256sum --check Subly.dmg.sha256)
           if ! gh release view "$tag" >/dev/null 2>&1; then
-            {
-              echo "**Download \`Subly.dmg\` below**, open it, and drag Subly to Applications."
-              echo
-              echo "For Macs with an Apple chip (M1 or newer), macOS 13 or later."
-              echo "The README explains the first launch."
-            } >notes.md
+            cat >notes.md <<'NOTES'
+          **Download `Subly.dmg` below**, open it, and drag Subly onto Applications.
+          For Macs with an Apple chip (M1 or newer) and macOS 13 or later.
+
+          **The first time you open it**, macOS says it can't verify the app, because it isn't
+          registered with Apple. Open **System Settings › Privacy & Security**, scroll down and
+          click **Open Anyway**. You only do this once.
+
+          If macOS says the app is damaged, paste this into the Terminal app instead:
+
+          ```bash
+          xattr -cr /Applications/Subly.app
+          ```
+          NOTES
             gh release create "$tag" --target "$GITHUB_SHA" --title "Subly $version" --notes-file notes.md --draft
           fi
           # The files go up first, so the download link never points at nothing.
           gh release upload "$tag" dist/Subly.dmg dist/Subly.dmg.sha256 --clobber
+          # What the app looked like when the build Mac opened it.
+          if [[ -f dist/screenshots/after-12s.png ]]; then
+            mv dist/screenshots/after-12s.png dist/first-launch.png
+            gh release upload "$tag" dist/first-launch.png --clobber
+          fi
           gh release edit "$tag" --draft=false --latest
