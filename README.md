@@ -6,7 +6,7 @@ Subly is a Mac app. It listens to the video on your own Mac, translates what it
 hears into natural English, and saves a subtitle file next to the video that
 players like VLC and IINA pick up by themselves.
 
-![Subly working through a video](docs/images/job.png)
+![A sample job: chunk 5 is being listened to while the finished chunks are already in English](docs/images/job.png)
 
 ## Download
 
