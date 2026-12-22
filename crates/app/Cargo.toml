@@ -1,0 +1,16 @@
+[package]
+name = "subly"
+description = "Japanese video in, English subtitles out. A macOS app."
+version.workspace = true
+edition.workspace = true
+rust-version.workspace = true
+repository.workspace = true
+
+[dependencies]
+subly-core = { path = "../core" }
+dioxus = { version = "0.7", default-features = false, features = ["desktop", "macro", "html", "signals", "hooks", "launch"] }
+rfd = { version = "0.17", default-features = false, features = ["xdg-portal"] }
+tokio = { version = "1", features = ["sync", "time"] }
+
+[dev-dependencies]
+tempfile = "3"
