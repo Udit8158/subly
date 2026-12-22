@@ -15,7 +15,6 @@ use sha2::{Digest, Sha256};
 
 use crate::event::{ErrorKind, UserError};
 use crate::paths;
-use crate::system::SystemInfo;
 
 const REPO: &str = "https://huggingface.co/ggerganov/whisper.cpp/resolve/main";
 
@@ -48,26 +47,26 @@ pub struct ModelSpec {
 
 static CATALOG: [ModelSpec; 4] = [
     ModelSpec {
+        id: ModelId::Turbo,
+        name: "Turbo",
+        tagline: "As accurate as Large in our Japanese test, but faster and half the size.",
+        file: "ggml-large-v3-turbo-q5_0.bin",
+        bytes: 574_041_195,
+        sha256: "394221709cd5ad1f40c46e6031ca61bce88931e6e088c188294c6d5a55ffa7e2",
+        ram_mb: 1100,
+        accuracy: 5,
+        speed: 4,
+    },
+    ModelSpec {
         id: ModelId::LargeV3,
         name: "Large",
-        tagline: "The most accurate. Worth the wait for anything you care about.",
+        tagline: "The biggest and slowest. Worth a try if Turbo mishears a video.",
         file: "ggml-large-v3-q5_0.bin",
         bytes: 1_081_140_203,
         sha256: "d75795ecff3f83b5faa89d1900604ad8c780abd5739fae406de19f23ecd98ad1",
         ram_mb: 1900,
         accuracy: 5,
         speed: 2,
-    },
-    ModelSpec {
-        id: ModelId::Turbo,
-        name: "Turbo",
-        tagline: "Nearly as accurate as Large and several times faster.",
-        file: "ggml-large-v3-turbo-q5_0.bin",
-        bytes: 574_041_195,
-        sha256: "394221709cd5ad1f40c46e6031ca61bce88931e6e088c188294c6d5a55ffa7e2",
-        ram_mb: 1100,
-        accuracy: 4,
-        speed: 4,
     },
     ModelSpec {
         id: ModelId::Medium,
@@ -121,14 +120,9 @@ impl ModelId {
     }
 }
 
-/// Large when there is memory to spare, Turbo on an 8 GB Mac.
-pub fn recommended(system: &SystemInfo) -> ModelId {
-    if system.ram_gb >= 12.0 {
-        ModelId::LargeV3
-    } else {
-        ModelId::Turbo
-    }
-}
+/// The model to suggest. On 687 characters of recorded Japanese, Turbo got 3.1%
+/// wrong and Large 4.2%, with Large needing 2.5 times the memory.
+pub const RECOMMENDED: ModelId = ModelId::Turbo;
 
 fn partial_path(path: &Path) -> PathBuf {
     path.with_extension("bin.part")

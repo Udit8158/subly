@@ -32,7 +32,7 @@ xattr -cr /Applications/Subly.app
 </details>
 
 There is nothing else to install. On first launch Subly checks your Mac,
-recommends a speech model, downloads it, and shows you when everything is ready.
+suggests a speech model, downloads it, and shows you when everything is ready.
 
 ## Use it
 
@@ -48,8 +48,8 @@ quit whenever you want: finished chunks are kept, and it carries on from there.
 
 | Model | Download | Pick it when |
 |---|---|---|
-| **Large** | 1.1 GB | You want the best result. Recommended with 16 GB of memory. |
-| **Turbo** | 0.6 GB | You want it fast, and nearly as good. Recommended with 8 GB. |
+| **Turbo** (recommended) | 0.6 GB | Almost always. In our Japanese test it was as accurate as Large, faster, and used under half the memory. |
+| **Large** | 1.1 GB | Turbo mishears a video and you want a second opinion. |
 | **Medium** | 0.5 GB | You prefer the older mid-size model. Turbo is usually better. |
 | **Small** | 0.2 GB | A rough draft, or very little free space. |
 

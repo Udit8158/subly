@@ -161,7 +161,7 @@ impl App {
             Message::System(info) => {
                 if self.settings.peek().model.is_none() {
                     // Prefer something that is already downloaded.
-                    let best = models::recommended(&info);
+                    let best = models::RECOMMENDED;
                     let installed = self.installed.peek();
                     let pick = if installed.contains(&best) {
                         Some(best)

@@ -143,15 +143,13 @@ fn CheckRow(
 /// offers its download.
 #[component]
 pub fn ModelPicker(can_delete: bool) -> Element {
-    let app = use_app();
-    let recommended = app.system.read().as_ref().map(models::recommended);
     rsx! {
         div { class: "models", role: "radiogroup", aria_label: "Speech model",
             for spec in models::catalog() {
                 ModelCard {
                     key: "{spec.file}",
                     spec: *spec,
-                    recommended: recommended == Some(spec.id),
+                    recommended: spec.id == models::RECOMMENDED,
                     can_delete,
                 }
             }
@@ -186,7 +184,7 @@ fn ModelCard(spec: ModelSpec, recommended: bool, can_delete: bool) -> Element {
                     span { class: "model-name",
                         "{spec.name}"
                         if recommended {
-                            span { class: "tag", "Recommended for this Mac" }
+                            span { class: "tag", "Recommended" }
                         }
                     }
                     span { class: "model-tagline", "{spec.tagline}" }
