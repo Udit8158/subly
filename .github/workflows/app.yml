@@ -1,0 +1,223 @@
+# Tests Subly and builds the Mac app.
+#
+# * Every push and pull request: test, build, start the app once. The .dmg is
+#   attached to the run.
+# * A tag like v3.0.0, or "Run workflow" with "publish" ticked: the same, and
+#   then the .dmg is published as the latest release, which is what the
+#   download link in the README points to.
+name: App
+
+on:
+  push:
+    branches: [main, "claude/**"]
+    tags: ["v3*"]
+    paths-ignore: ["**.md", "docs/**", "codebase_course/**"]
+  pull_request:
+    paths-ignore: ["**.md", "docs/**", "codebase_course/**"]
+  workflow_dispatch:
+    inputs:
+      publish:
+        description: Publish the result as a release
+        type: boolean
+        default: false
+
+permissions:
+  contents: read
+
+concurrency:
+  group: app-${{ github.ref }}
+  cancel-in-progress: ${{ !startsWith(github.ref, 'refs/tags/') }}
+
+env:
+  CARGO_TERM_COLOR: always
+  # True only for builds that end up in a release.
+  PUBLISH: ${{ startsWith(github.ref, 'refs/tags/v3') || (github.event_name == 'workflow_dispatch' && inputs.publish) }}
+
+jobs:
+  ffmpeg:
+    name: Audio reader (ffmpeg)
+    runs-on: macos-15
+    timeout-minutes: 30
+    steps:
+      - uses: actions/checkout@v6
+      - uses: actions/cache@v5
+        id: cache
+        with:
+          path: target/ffmpeg
+          key: ffmpeg-arm64-${{ hashFiles('scripts/build-ffmpeg.sh') }}
+      - if: steps.cache.outputs.cache-hit != 'true'
+        run: scripts/build-ffmpeg.sh
+      - uses: actions/upload-artifact@v6
+        with:
+          name: ffmpeg-macos-arm64
+          path: target/ffmpeg
+          if-no-files-found: error
+
+  test:
+    name: Test
+    needs: ffmpeg
+    runs-on: macos-15
+    timeout-minutes: 45
+    steps:
+      - uses: actions/checkout@v6
+      - uses: actions/download-artifact@v7
+        with:
+          name: ffmpeg-macos-arm64
+          path: target/ffmpeg
+      # The tests use the very ffmpeg that ships.
+      - run: |
+          chmod +x target/ffmpeg/ffmpeg
+          echo "$PWD/target/ffmpeg" >>"$GITHUB_PATH"
+      - uses: actions/cache@v5
+        with:
+          path: |
+            ~/.cargo/registry
+            ~/.cargo/git
+            target/debug
+          key: test-${{ runner.os }}-${{ runner.arch }}-${{ hashFiles('Cargo.lock') }}-${{ github.sha }}
+          restore-keys: test-${{ runner.os }}-${{ runner.arch }}-${{ hashFiles('Cargo.lock') }}-
+      - run: rustup component add rustfmt clippy
+      - run: cargo fmt --all --check
+      - run: cargo clippy --workspace --all-targets --locked -- -D warnings
+      - run: cargo test --workspace --locked
+
+  package:
+    name: Build Subly.dmg
+    needs: ffmpeg
+    runs-on: macos-15
+    timeout-minutes: 60
+    steps:
+      - uses: actions/checkout@v6
+      - uses: actions/download-artifact@v7
+        with:
+          name: ffmpeg-macos-arm64
+          path: target/ffmpeg
+      - run: chmod +x target/ffmpeg/ffmpeg
+
+      # Not for released copies: they may have a key compiled in (below), and
+      # any pull request can read the cache.
+      - uses: actions/cache@v5
+        if: env.PUBLISH != 'true'
+        with:
+          path: |
+            ~/.cargo/registry
+            ~/.cargo/git
+            target/aarch64-apple-darwin/release
+            target/release
+          key: package-${{ runner.os }}-${{ runner.arch }}-${{ hashFiles('Cargo.lock') }}-${{ github.sha }}
+          restore-keys: package-${{ runner.os }}-${{ runner.arch }}-${{ hashFiles('Cargo.lock') }}-
+
+      - name: Set up the Developer ID, if there is one
+        if: env.PUBLISH == 'true'
+        env:
+          CERTIFICATE: ${{ secrets.MACOS_CERTIFICATE_P12 }}
+          CERTIFICATE_PASSWORD: ${{ secrets.MACOS_CERTIFICATE_PASSWORD }}
+        run: |
+          if [[ -z $CERTIFICATE ]]; then
+            echo "No certificate in the repository secrets. The app gets an ad-hoc signature."
+            exit 0
+          fi
+          keychain=$RUNNER_TEMP/signing.keychain-db
+          password=$(uuidgen)
+          security create-keychain -p "$password" "$keychain"
+          security set-keychain-settings -lut 7200 "$keychain"
+          security unlock-keychain -p "$password" "$keychain"
+          base64 --decode <<<"$CERTIFICATE" >"$RUNNER_TEMP/certificate.p12"
+          security import "$RUNNER_TEMP/certificate.p12" -k "$keychain" -P "$CERTIFICATE_PASSWORD" -T /usr/bin/codesign
+          rm "$RUNNER_TEMP/certificate.p12"
+          security set-key-partition-list -S apple-tool:,apple: -s -k "$password" "$keychain" >/dev/null
+          security list-keychains -d user -s "$keychain" login.keychain-db
+          identity=$(security find-identity -v -p codesigning "$keychain" | sed -n 's/.*"\(Developer ID Application: .*\)"/\1/p' | head -1)
+          [[ -n $identity ]] || { echo "The certificate isn't a Developer ID Application certificate" >&2; exit 1; }
+          echo "SIGN_IDENTITY=$identity" >>"$GITHUB_ENV"
+
+      - name: Build and bundle
+        env:
+          # Optional. If this secret exists, released copies come with it
+          # built in and people don't need their own OpenAI key. That also
+          # means ANYONE WHO DOWNLOADS THE APP CAN EXTRACT THE KEY and spend
+          # from its account. Only use a key from a separate project with a
+          # low monthly limit, or leave the secret out.
+          SUBLY_OPENAI_API_KEY: ${{ env.PUBLISH == 'true' && secrets.SUBLY_OPENAI_API_KEY || '' }}
+          NOTARY_APPLE_ID: ${{ env.PUBLISH == 'true' && secrets.NOTARY_APPLE_ID || '' }}
+          NOTARY_TEAM_ID: ${{ env.PUBLISH == 'true' && secrets.NOTARY_TEAM_ID || '' }}
+          NOTARY_PASSWORD: ${{ env.PUBLISH == 'true' && secrets.NOTARY_PASSWORD || '' }}
+        run: scripts/bundle-macos.sh
+
+      - name: Start the finished app
+        run: scripts/smoke-test-macos.sh dist/Subly.dmg dist/screenshots
+
+      # Runs scripts/e2e-macos.sh against dist/Subly.app once that exists.
+      - name: Subtitle a real clip
+        if: hashFiles('scripts/e2e-macos.sh') != ''
+        run: scripts/e2e-macos.sh dist/Subly.app
+
+      - uses: actions/upload-artifact@v6
+        if: always()
+        with:
+          name: screenshots
+          path: dist/screenshots
+          if-no-files-found: ignore
+      - uses: actions/upload-artifact@v6
+        with:
+          name: Subly.dmg
+          path: |
+            dist/Subly.dmg
+            dist/Subly.dmg.sha256
+          if-no-files-found: error
+
+  release:
+    name: Publish
+    needs: [test, package]
+    if: startsWith(github.ref, 'refs/tags/v3') || (github.event_name == 'workflow_dispatch' && inputs.publish)
+    runs-on: ubuntu-latest
+    timeout-minutes: 10
+    permissions:
+      contents: write
+    steps:
+      - uses: actions/checkout@v6
+      - uses: actions/download-artifact@v7
+        with:
+          name: Subly.dmg
+          path: dist
+      - uses: actions/download-artifact@v7
+        continue-on-error: true
+        with:
+          name: screenshots
+          path: dist/screenshots
+      - name: Create or update the release
+        env:
+          GH_TOKEN: ${{ github.token }}
+        run: |
+          version=$(sed -n 's/^version = "\(.*\)"$/\1/p' Cargo.toml | head -1)
+          tag=v$version
+          if [[ $GITHUB_REF == refs/tags/* && $GITHUB_REF_NAME != "$tag" ]]; then
+            echo "The tag is $GITHUB_REF_NAME but Cargo.toml says $version" >&2
+            exit 1
+          fi
+          (cd dist && sha256sum --check Subly.dmg.sha256)
+          if ! gh release view "$tag" >/dev/null 2>&1; then
+            cat >notes.md <<'NOTES'
+          **Download `Subly.dmg` below**, open it, and drag Subly onto Applications.
+          For Macs with an Apple chip (M1 or newer) and macOS 13 or later.
+
+          **The first time you open it**, macOS says it can't verify the app, because it isn't
+          registered with Apple. Open **System Settings › Privacy & Security**, scroll down and
+          click **Open Anyway**. You only do this once.
+
+          If macOS says the app is damaged, paste this into the Terminal app instead:
+
+          ```bash
+          xattr -cr /Applications/Subly.app
+          ```
+          NOTES
+            gh release create "$tag" --target "$GITHUB_SHA" --title "Subly $version" --notes-file notes.md --draft
+          fi
+          # The files go up first, so the download link never points at nothing.
+          gh release upload "$tag" dist/Subly.dmg dist/Subly.dmg.sha256 --clobber
+          # What the app looked like when the build Mac opened it.
+          if [[ -f dist/screenshots/after-12s.png ]]; then
+            mv dist/screenshots/after-12s.png dist/first-launch.png
+            gh release upload "$tag" dist/first-launch.png --clobber
+          fi
+          gh release edit "$tag" --draft=false --latest

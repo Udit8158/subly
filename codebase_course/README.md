@@ -8,6 +8,10 @@ Built for a newer programmer: every concept is explained from scratch, and
 **every code excerpt is real code lifted from this repo** (with the file path
 and line numbers shown), so the course and the codebase never drift apart.
 
+> **Which version is this about?** The course covers Subly v2 (Python + Electron),
+> as it was at commit `4dcfaf8`. Version 3 is a rewrite in Rust and has its own
+> short guide in [`docs/HOW_IT_WORKS.md`](../docs/HOW_IT_WORKS.md).
+
 > **Live:** **https://sublyapp.vercel.app/course** — `https://sublyapp.vercel.app`
 > redirects here for now (the root is reserved for a future landing page).
 > Hosted on Vercel from this folder; every push to `main` auto-deploys.

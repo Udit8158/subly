@@ -1,0 +1,53 @@
+<?xml version="1.0" encoding="UTF-8"?>
+<!DOCTYPE plist PUBLIC "-//Apple//DTD PLIST 1.0//EN" "http://www.apple.com/DTDs/PropertyList-1.0.dtd">
+<!-- scripts/bundle-macos.sh fills in __VERSION__ from Cargo.toml. -->
+<plist version="1.0">
+<dict>
+	<key>CFBundleIdentifier</key>
+	<string>app.subly.desktop</string>
+	<key>CFBundleName</key>
+	<string>Subly</string>
+	<key>CFBundleDisplayName</key>
+	<string>Subly</string>
+	<key>CFBundleExecutable</key>
+	<string>Subly</string>
+	<key>CFBundleIconFile</key>
+	<string>Subly</string>
+	<key>CFBundlePackageType</key>
+	<string>APPL</string>
+	<key>CFBundleInfoDictionaryVersion</key>
+	<string>6.0</string>
+	<key>CFBundleDevelopmentRegion</key>
+	<string>en</string>
+	<key>CFBundleShortVersionString</key>
+	<string>__VERSION__</string>
+	<key>CFBundleVersion</key>
+	<string>__VERSION__</string>
+	<key>LSApplicationCategoryType</key>
+	<string>public.app-category.video</string>
+	<key>LSMinimumSystemVersion</key>
+	<string>13.0</string>
+	<key>LSArchitecturePriority</key>
+	<array>
+		<string>arm64</string>
+	</array>
+	<key>NSPrincipalClass</key>
+	<string>NSApplication</string>
+	<key>NSHighResolutionCapable</key>
+	<true/>
+	<key>NSSupportsAutomaticGraphicsSwitching</key>
+	<true/>
+	<key>NSHumanReadableCopyright</key>
+	<string>Made with whisper.cpp, Silero VAD and FFmpeg. Licences are inside the app.</string>
+	<key>NSDesktopFolderUsageDescription</key>
+	<string>Subly reads the videos you choose on your Desktop and saves the subtitles next to them.</string>
+	<key>NSDocumentsFolderUsageDescription</key>
+	<string>Subly reads the videos you choose in Documents and saves the subtitles next to them.</string>
+	<key>NSDownloadsFolderUsageDescription</key>
+	<string>Subly reads the videos you choose in Downloads and saves the subtitles next to them.</string>
+	<key>NSRemovableVolumesUsageDescription</key>
+	<string>Subly reads the videos you choose on this disk and saves the subtitles next to them.</string>
+	<key>NSNetworkVolumesUsageDescription</key>
+	<string>Subly reads the videos you choose on this server and saves the subtitles next to them.</string>
+</dict>
+</plist>
